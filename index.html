@@ -579,15 +579,55 @@ function doGlobalSearch() {
 }
 
 function exportExcel(type) {
-  var csv = '\uFEFF';
-  if (type === 'invs') { csv += 'التاريخ,المندوب,العميل,الصافي,المدفوع,الطريقة,الآجل\n'; db.invs.forEach(function(i){ csv += [i.date, getName(db.reps, i.repId), getName(db.custs, i.custId), i.net, i.paid, i.method||'كاش', i.credit].join(',') + '\n'; }); }
-  else if (type === 'cols') { csv += 'التاريخ,العميل,المنطقة,المحصّل,الطريقة,المبلغ,الباقي\n'; db.cols.forEach(function(c){ csv += [c.date, c.custName, c.area, c.collector, c.method||'كاش', c.amount, c.remaining].join(',') + '\n'; }); }
-  else if (type === 'custs') { csv += 'العميل,المنطقة,المندوب,المديونية\n'; db.custs.forEach(function(c){ csv += [c.name, c.area, getName(db.reps, c.repId), c.balance].join(',') + '\n'; }); }
-  else if (type === 'reps') { csv += 'المندوب,التارجت,المبيعات\n'; db.reps.forEach(function(r){ var s=db.invs.filter(function(i){return i.repId===r.id;}).reduce(function(a,b){return a+b.net;},0); csv += [r.name, r.target, s].join(',') + '\n'; }); }
-  else if (type === 'defs') { csv += 'التاريخ,المندوب,النوع,الصنف,الكمية,القيمة,التفاصيل\n'; db.defs.forEach(function(d){ csv += [d.date, getName(db.reps, d.repId), d.type, d.prodName||'-', d.qty||0, d.amount, d.note].join(',') + '\n'; }); }
-  else if (type === 'loans') { csv += 'التاريخ,الموظف,السلفة,المسدد,المتبقي,ملاحظة\n'; db.loans.forEach(function(l){ csv += [l.date, l.emp, l.total, l.paid, (l.total-l.paid), l.note].join(',') + '\n'; }); }
-  else if (type === 'prods') { csv += 'الصنف,الشراء,البيع,الرصيد\n'; db.prods.forEach(function(p){ csv += [p.name, p.buy, p.sell, p.qty].join(',') + '\n'; }); }
-  var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], {type: 'text/csv;charset=utf-8;'})); a.download = 'KhaledShavola_' + type + '.csv'; a.click();
+  var title = '', headers = [], rows = [];
+  if (type === 'invs') {
+    title = 'تقرير الفواتير';
+    headers = ['التاريخ', 'المندوب', 'العميل', 'البيع', 'المرتجع', 'الخصم', 'الصافي', 'المدفوع', 'طريقة الدفع', 'الآجل'];
+    db.invs.forEach(function(i){ rows.push([i.date, getName(db.reps, i.repId), getName(db.custs, i.custId), i.sale||0, i.ret||0, i.disc||0, i.net, i.paid, i.method||'كاش', i.credit]); });
+  } else if (type === 'cols') {
+    title = 'تقرير تحصيلات الآجل';
+    headers = ['التاريخ', 'العميل', 'المنطقة', 'المحصّل', 'طريقة الدفع', 'المبلغ المحصّل', 'الباقي على العميل'];
+    db.cols.forEach(function(c){ rows.push([c.date, c.custName, c.area, c.collector, c.method||'كاش', c.amount, c.remaining]); });
+  } else if (type === 'custs') {
+    title = 'قائمة العملاء والمديونيات';
+    headers = ['اسم العميل', 'المنطقة', 'المندوب المسؤول', 'المديونية الحالية'];
+    db.custs.forEach(function(c){ rows.push([c.name, c.area, getName(db.reps, c.repId), c.balance]); });
+  } else if (type === 'reps') {
+    title = 'قائمة المناديب والتارجت';
+    headers = ['اسم المندوب', 'يوزر الدخول', 'التارجت', 'إجمالي المبيعات', 'نسبة التحقيق', 'إجمالي العجز'];
+    db.reps.forEach(function(r){
+      var s = db.invs.filter(function(i){return i.repId===r.id;}).reduce(function(a,b){return a+b.net;},0);
+      var d = db.defs.filter(function(x){return x.repId===r.id;}).reduce(function(a,b){return a+b.amount;},0);
+      rows.push([r.name, r.user, r.target, s, (r.target>0?(s/r.target*100).toFixed(1):0)+'%', d]);
+    });
+  } else if (type === 'defs') {
+    title = 'سجل عجز المناديب';
+    headers = ['التاريخ', 'المندوب', 'نوع العجز', 'الصنف', 'الكمية', 'القيمة', 'التفاصيل'];
+    db.defs.forEach(function(d){ rows.push([d.date, getName(db.reps, d.repId), d.type, d.prodName||'-', d.qty||0, d.amount, d.note]); });
+  } else if (type === 'loans') {
+    title = 'سجل السلف';
+    headers = ['التاريخ', 'اسم الموظف', 'مبلغ السلفة', 'المسدد', 'المتبقي', 'ملاحظة'];
+    db.loans.forEach(function(l){ rows.push([l.date, l.emp, l.total, l.paid, (l.total-l.paid), l.note]); });
+  } else if (type === 'prods') {
+    title = 'جرد المخزن';
+    headers = ['اسم الصنف', 'سعر الشراء', 'سعر البيع', 'ربح الوحدة', 'الرصيد المتاح'];
+    db.prods.forEach(function(p){ rows.push([p.name, p.buy, p.sell, (p.sell-p.buy), p.qty]); });
+  }
+
+  var html = '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://w3.org"><head><meta charset="UTF-8"></head><body dir="rtl">';
+  html += '<h2 style="text-align:center;">Khaled Shavola - ' + title + '</h2>';
+  html += '<table border="1" style="border-collapse:collapse; width:100%; text-align:right; font-family:Tahoma;">';
+  html += '<tr style="background:#0284c7; color:#ffffff; font-weight:bold;">' + headers.map(function(h){ return '<th style="padding:8px;">'+h+'</th>'; }).join('') + '</tr>';
+  rows.forEach(function(r){
+    html += '<tr>' + r.map(function(cell){ return '<td style="padding:6px;">'+cell+'</td>'; }).join('') + '</tr>';
+  });
+  html += '</table></body></html>';
+
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['\uFEFF', html], {type: 'application/vnd.ms-excel;charset=utf-8;'}));
+  a.download = 'KhaledShavola_' + title.replace(/ /g, '_') + '_' + todayISO() + '.xls';
+  a.click();
+}
 }
 function exportData() { var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(db)], {type: 'application/json'})); a.download = 'KhaledShavola_Backup.json'; a.click(); }
 function importData(e) { var r = new FileReader(); r.onload = function(ev){ db = JSON.parse(ev.target.result); if(!db.wastes) db.wastes=[]; saveDB(); alert('✅ تم الاسترجاع!'); }; r.readAsText(e.target.files[0]); }
