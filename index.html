@@ -469,6 +469,104 @@ function readReceiptImg(e, target) {
   };
   reader.readAsDataURL(file);
 }
+function updateAll() {
+  var isAdmin = curUser && curUser.role === 'admin';
+  var vInvs = isAdmin ? db.invs : db.invs.filter(function(i){ return i.repId === curUser.id; });
+  var vCusts = isAdmin ? db.custs : db.custs.filter(function(c){ return c.repId === curUser.id; });
+  var vCols = isAdmin ? db.cols : db.cols.filter(function(cl){ return cl.repId === curUser.id; });
+  var vDefs = isAdmin ? db.defs : db.defs.filter(function(d){ return d.repId === curUser.id; });
+
+  var totSales = vInvs.reduce(function(s,i){ return s + (i.sale||0); }, 0);
+  var totRet = vInvs.reduce(function(s,i){ return s + (i.ret||0); }, 0);
+  var totNet = vInvs.reduce(function(s,i){ return s + (i.net||0); }, 0);
+  var totPaid = vInvs.reduce(function(s,i){ return s + (i.paid||0); }, 0) + vCols.reduce(function(s,cl){ return s + (cl.amount||0); }, 0);
+  var totDebt = vCusts.reduce(function(s,c){ return s + (c.balance||0); }, 0);
+  var totProfit = vInvs.reduce(function(s,i){ return s + (i.profit||0); }, 0);
+  var totDef = vDefs.reduce(function(s,d){ return s + (d.amount||0); }, 0);
+  var totLoans = db.loans.reduce(function(s,l){ return s + (l.total - l.paid); }, 0);
+
+  var kpis = [
+    { t: 'إجمالي المبيعات', v: totSales + ' ج', c: 'var(--primary)' },
+    { t: 'إجمالي المرتجعات', v: totRet + ' ج', c: 'var(--yellow)' },
+    { t: 'صافي المبيعات', v: totNet + ' ج', c: 'var(--green)' },
+    { t: 'إجمالي التحصيلات', v: totPaid + ' ج', c: 'var(--green)' },
+    { t: 'مديونيات السوق', v: totDebt + ' ج', c: 'var(--yellow)' }
+  ];
+  if (isAdmin) {
+    kpis.push({ t: 'صافي الأرباح', v: totProfit + ' ج', c: 'var(--green)' });
+    kpis.push({ t: 'إجمالي العجز', v: totDef + ' ج', c: 'var(--red)' });
+    kpis.push({ t: 'متبقي السلف', v: totLoans + ' ج', c: 'var(--purple)' });
+  }
+  document.getElementById('kpiGrid').innerHTML = kpis.map(function(k){
+    return '<div class="stat"><div style="color:#94a3b8;font-size:12px;">'+k.t+'</div><h3 class="en-num" style="color:'+k.c+'">'+k.v+'</h3></div>';
+  }).join('');
+
+  var tReps = isAdmin ? db.reps : db.reps.filter(function(r){ return r.id === curUser.id; });
+  document.getElementById('targetProgressBox').innerHTML = tReps.map(function(r){
+    var rSales = db.invs.filter(function(i){ return i.repId === r.id; }).reduce(function(s,i){ return s + (i.net||0); }, 0);
+    var perc = r.target > 0 ? Math.min(100, (rSales / r.target) * 100).toFixed(1) : 0;
+    return '<div style="margin-bottom:8px;"><div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:3px;"><span>👤 '+r.name+'</span><span class="en-num">'+rSales+' / '+r.target+' ج ('+perc+'%)</span></div><div style="background:#0f172a;height:8px;border-radius:6px;overflow:hidden;"><div style="background:var(--green);width:'+perc+'%;height:100%;"></div></div></div>';
+  }).join('') || '<p style="color:#94a3b8;font-size:12px;">لا يوجد مناديب مسجلين بعد</p>';
+
+  var repOpts = '<option value="">-- اختر المندوب --</option>' + db.reps.map(function(r){ return '<option value="'+r.id+'">'+r.name+'</option>'; }).join('');
+  ['iRep','cRep','defRep','editRepSel'].forEach(function(id){ var el = document.getElementById(id); if (el) el.innerHTML = repOpts; });
+  if (!isAdmin) document.getElementById('iRep').value = curUser.id;
+
+  var uniqueCustNames = Array.from(new Set(vCusts.map(function(c){ return c.name; })));
+  document.getElementById('invCustList').innerHTML = uniqueCustNames.map(function(n){ return '<option value="'+n+'">'; }).join('');
+  document.getElementById('colCustList').innerHTML = vCusts.map(function(c){ return '<option value="'+c.name+' - '+(c.branch||'الفرع الرئيسي')+'">'; }).join('');
+  document.getElementById('prodList').innerHTML = db.prods.map(function(p){ return '<option value="'+p.name+'">'; }).join('');
+
+  var prodOpts = '<option value="">-- اختر الصنف --</option>' + db.prods.map(function(p){ return '<option value="'+p.id+'">'+p.name+' (متاح: '+p.qty+')</option>'; }).join('');
+  document.getElementById('wProd').innerHTML = prodOpts;
+  document.getElementById('defProd').innerHTML = '<option value="">-- الصنف (لو عجز بضاعة) --</option>' + db.prods.map(function(p){ return '<option value="'+p.id+'">'+p.name+'</option>'; }).join('');
+
+  document.getElementById('invCount').innerText = vInvs.length;
+  document.getElementById('invTable').innerHTML = vInvs.map(function(i, idx){
+    return '<tr><td class="en-num">'+(vInvs.length-idx)+'</td><td class="en-num">'+i.date+'</td><td>'+getName(db.custs, i.custId)+'</td><td>'+(i.branch||'الرئيسي')+'</td><td>'+getName(db.reps, i.repId)+'</td><td class="en-num">'+i.net+'</td><td class="en-num" style="color:var(--green)">'+i.paid+'</td><td>'+(i.method||'كاش')+'</td><td class="en-num" style="color:var(--yellow)">'+i.credit+'</td><td><button class="btn-blue" style="padding:3px 7px;" onclick="viewReceipt('+i.id+')">عرض</button></td><td>'+(isAdmin?'<button class="btn-red" style="padding:3px 7px;" onclick="delItem(\'invs\','+i.id+')">X</button>':'-')+'</td></tr>';
+  }).join('');
+
+  document.getElementById('colTable').innerHTML = vCols.map(function(cl){
+    var imgBtn = cl.receiptImg ? '<button class="btn-blue" style="padding:3px 7px;" onclick="viewColImg('+cl.id+')">صورة</button>' : '-';
+    return '<tr><td class="en-num">'+cl.date+'</td><td>'+cl.custName+'</td><td>'+(cl.branch||'-')+'</td><td>'+cl.collector+'</td><td>'+(cl.method||'كاش')+'</td><td class="en-num" style="color:var(--green)">'+cl.amount+'</td><td class="en-num">'+cl.remaining+'</td><td>'+imgBtn+'</td><td>'+(isAdmin?'<button class="btn-red" style="padding:3px 7px;" onclick="delItem(\'cols\','+cl.id+')">X</button>':'-')+'</td></tr>';
+  }).join('');
+
+  document.getElementById('custCount').innerText = vCusts.length;
+  document.getElementById('custTable').innerHTML = vCusts.map(function(c){
+    return '<tr><td>'+c.name+'</td><td>'+(c.branch||'الرئيسي')+'</td><td>'+c.area+'</td><td class="en-num">'+(c.phone||'-')+'</td><td>'+getName(db.reps, c.repId)+'</td><td class="en-num" style="color:var(--yellow)">'+c.balance+'</td><td>'+(isAdmin?'<button class="btn-red" style="padding:3px 7px;" onclick="delItem(\'custs\','+c.id+')">X</button>':'-')+'</td></tr>';
+  }).join('');
+
+  document.getElementById('repCount').innerText = db.reps.length;
+  document.getElementById('repTable').innerHTML = db.reps.map(function(r){
+    var s = db.invs.filter(function(i){ return i.repId === r.id; }).reduce(function(a,b){ return a + (b.net||0); }, 0);
+    var d = db.defs.filter(function(x){ return x.repId === r.id; }).reduce(function(a,b){ return a + (b.amount||0); }, 0);
+    var perc = r.target > 0 ? ((s / r.target) * 100).toFixed(1) : 0;
+    return '<tr><td>'+r.name+'</td><td class="en-num">'+r.user+'</td><td class="en-num">'+r.target+'</td><td class="en-num" style="color:var(--green)">'+s+'</td><td class="en-num">'+perc+'%</td><td class="en-num" style="color:var(--red)">'+d+'</td><td><button class="btn-red" style="padding:3px 7px;" onclick="delItem(\'reps\','+r.id+')">X</button></td></tr>';
+  }).join('');
+
+  document.getElementById('defTable').innerHTML = vDefs.map(function(d){
+    return '<tr><td class="en-num">'+d.date+'</td><td>'+getName(db.reps, d.repId)+'</td><td>'+d.type+'</td><td>'+(d.prodName||'-')+' ('+(d.qty||0)+')</td><td class="en-num" style="color:var(--red)">'+d.amount+'</td><td>'+d.note+'</td><td>'+(isAdmin?'<button class="btn-red" style="padding:3px 7px;" onclick="delItem(\'defs\','+d.id+')">تسوية</button>':'-')+'</td></tr>';
+  }).join('');
+
+  document.getElementById('loanTable').innerHTML = db.loans.map(function(l){
+    var rem = l.total - l.paid;
+    var mPay = l.monthly || l.total;
+    var instLeft = rem > 0 ? Math.ceil(rem / mPay) : 0;
+    return '<tr><td class="en-num">'+l.date+'</td><td>'+l.emp+'</td><td class="en-num">'+l.total+'</td><td class="en-num" style="color:var(--primary)">'+mPay+'</td><td class="en-num">'+instLeft+' قسط</td><td class="en-num" style="color:var(--green)">'+l.paid+'</td><td class="en-num" style="color:var(--yellow)">'+rem+'</td><td>'+l.note+'</td><td>'+(rem>0?'<button class="btn-green" style="padding:3px 7px;" onclick="payLoanInstallment('+l.id+')">خصم قسط</button> ':'✅ خالص ')+'<button class="btn-red" style="padding:3px 7px;" onclick="delItem(\'loans\','+l.id+')">X</button></td></tr>';
+  }).join('');
+
+  document.getElementById('prodCount').innerText = db.prods.length;
+  document.getElementById('prodTable').innerHTML = db.prods.map(function(p){
+    return '<tr><td>'+p.name+'</td><td class="en-num">'+p.buy+'</td><td class="en-num">'+p.sell+'</td><td class="en-num" style="color:var(--green)">'+(p.sell-p.buy)+'</td><td class="en-num" style="font-weight:bold;color:'+(p.qty<=5?'var(--red)':'var(--primary)')+'">'+p.qty+'</td><td>'+(isAdmin?'<button class="btn-blue" style="padding:3px 7px;" onclick="addStock('+p.id+')">+ رصيد</button> <button class="btn-red" style="padding:3px 7px;" onclick="delItem(\'prods\','+p.id+')">X</button>':'-')+'</td></tr>';
+  }).join('');
+
+  document.getElementById('wasteTable').innerHTML = db.wastes.map(function(w){
+    return '<tr><td class="en-num">'+w.date+'</td><td>'+w.prodName+'</td><td class="en-num" style="color:var(--red)">'+w.qty+'</td><td>'+w.note+'</td><td>'+(isAdmin?'<button class="btn-red" style="padding:3px 7px;" onclick="delItem(\'wastes\','+w.id+')">X</button>':'-')+'</td></tr>';
+  }).join('');
+
+  updateGlobalList();
+  drawChart();
+}
 
 function viewReceipt(id) {
   var inv = db.invs.find(function(x){ return x.id === id; });
