@@ -1081,3 +1081,91 @@ checkSavedSession();
 </script>
 </body>
 </html>
+function makeDonut(title, perc, color, subText) {
+  var p = Math.min(100, Math.max(0, Number(perc)||0));
+  return '<div class="chart-card"><div class="donut" style="background:conic-gradient('+color+' '+p+'%, #1e293b '+p+'% 100%);"><div class="donut-inner"><span class="en-num">'+p+'%</span></div></div><div class="donut-label">'+title+'</div><div class="donut-sub">'+subText+'</div></div>';
+}
+
+function renderAll() {
+  if (!curUser) return;
+  var target = 0, sales = 0, cash = 0, credit = 0, profit = 0;
+  var visReps = db.reps.filter(function(r){ return curUser.role === 'ADMIN' || r.id === curUser.repId; });
+  visReps.forEach(function(r){ target += r.target; });
+  db.invs.forEach(function(i){ if (curUser.role === 'ADMIN' || i.repId === curUser.repId) { sales += i.net; cash += i.paid; profit += (i.profit||0); } });
+  db.cols.forEach(function(cl){ if (curUser.role === 'ADMIN' || cl.repId === curUser.repId) cash += cl.amount; });
+  var visCusts = db.custs.filter(function(c){ return curUser.role === 'ADMIN' || c.repId === curUser.repId; });
+  visCusts.forEach(function(c){ credit += c.balance; });
+
+  var targetPerc = target > 0 ? (sales / target * 100).toFixed(1) : 0;
+  var cashPerc = sales > 0 ? (cash / sales * 100).toFixed(1) : 0;
+  var creditPerc = (cash + credit) > 0 ? (credit / (cash + credit) * 100).toFixed(1) : 0;
+  var profitPerc = sales > 0 ? (profit / sales * 100).toFixed(1) : 0;
+
+  var chartsHtml = makeDonut('🎯 تحقيق التارجت العام', targetPerc, '#10b981', sales + ' من ' + target + ' ج') +
+                   makeDonut('💵 نسبة التحصيل النقدي', cashPerc, '#38bdf8', 'المحصّل: ' + cash + ' ج') +
+                   makeDonut('⏳ نسبة الآجل بالسوق', creditPerc, '#f59e0b', 'الآجل: ' + credit + ' ج');
+  if (curUser.role === 'ADMIN') chartsHtml += makeDonut('🏆 هامش صافي الربح', profitPerc, '#a855f7', 'الربح: ' + profit + ' ج');
+  document.getElementById('mainChartsGrid').innerHTML = chartsHtml;
+
+  var repColors = ['#38bdf8', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#14b8a6'];
+  document.getElementById('repChartsGrid').innerHTML = visReps.map(function(r, idx){
+    var rSales = db.invs.filter(function(i){ return i.repId === r.id; }).reduce(function(s,i){ return s+i.net; }, 0);
+    var ownPerc = r.target > 0 ? (rSales / r.target * 100).toFixed(1) : 0;
+    return makeDonut('👨‍💼 ' + r.name, ownPerc, repColors[idx % repColors.length], 'مبيعات: ' + rSales + ' / ' + r.target + ' ج');
+  }).join('');
+  document.getElementById('custCount').innerText = visCusts.length;
+  document.getElementById('repCount').innerText = visReps.length;
+  document.getElementById('prodCount').innerText = db.prods.length;
+  document.getElementById('invTotalCount').innerText = db.invs.filter(function(i){ return curUser.role === 'ADMIN' || i.repId === curUser.repId; }).length;
+
+  var repOpts = (curUser.role === 'ADMIN' ? '<option value="">-- اختر المندوب --</option>' : '') + visReps.map(function(r){ return '<option value="'+r.id+'">'+r.name+'</option>'; }).join('');
+  document.getElementById('iRep').innerHTML = repOpts; document.getElementById('cRep').innerHTML = repOpts; document.getElementById('defRep').innerHTML = repOpts;
+  if (document.getElementById('passRepSel')) document.getElementById('passRepSel').innerHTML = repOpts;
+
+  var uniqueCustNames = Array.from(new Set(visCusts.map(function(c){ return c.name; })));
+  document.getElementById('invCustList').innerHTML = uniqueCustNames.map(function(n){ return '<option value="'+n+'">'; }).join('');
+  document.getElementById('autoCustNames').innerHTML = uniqueCustNames.map(function(n){ return '<option value="'+n+'">'; }).join('');
+  document.getElementById('colCustList').innerHTML = visCusts.map(function(c){ return '<option value="'+c.name+' - '+(c.branch||'الفرع الرئيسي')+'">'; }).join('');
+  document.getElementById('invProdList').innerHTML = db.prods.map(function(p){ return '<option value="'+p.name+'">'; }).join('');
+  document.getElementById('autoProdNames').innerHTML = db.prods.map(function(p){ return '<option value="'+p.name+'">'; }).join('');
+  document.getElementById('autoRepNames').innerHTML = db.reps.map(function(r){ return '<option value="'+r.name+'">'; }).join('');
+  document.getElementById('autoLoanNames').innerHTML = Array.from(new Set(db.reps.map(function(r){ return r.name; }).concat(db.loans.map(function(l){ return l.emp; })))).map(function(n){ return '<option value="'+n+'">'; }).join('');
+
+  var prodOpts = db.prods.map(function(p){ return '<option value="'+p.id+'">'+p.name+' ('+p.sell+' ج)</option>'; }).join('');
+  document.getElementById('wProd').innerHTML = prodOpts;
+  document.getElementById('defProd').innerHTML = '<option value="">-- الصنف (إن وجد) --</option>' + prodOpts;
+
+  var qp = (document.getElementById('qProds').value||'').toLowerCase().trim();
+  document.getElementById('prodTable').innerHTML = db.prods.filter(function(p){ return p.name.toLowerCase().indexOf(qp)!==-1; }).map(function(p){ return '<tr><td>'+p.name+'</td><td class="en-num">'+p.buy+'</td><td class="en-num">'+p.sell+'</td><td style="color:var(--green)" class="en-num">'+(p.sell-p.buy)+'</td><td><strong class="en-num">'+p.qty+'</strong></td><td><button onclick="addStock('+p.id+')">+/-</button> <button class="btn-red" onclick="delItem(\'prods\','+p.id+')">X</button></td></tr>'; }).join('');
+  document.getElementById('wasteTable').innerHTML = db.wastes.map(function(w){ return '<tr><td class="en-num">'+w.date+'</td><td>'+w.prodName+'</td><td style="color:var(--red)" class="en-num">'+w.qty+'</td><td>'+w.note+'</td><td><button class="btn-red" onclick="delItem(\'wastes\','+w.id+')">X</button></td></tr>'; }).join('');
+
+  var qr = (document.getElementById('qReps').value||'').toLowerCase().trim();
+  document.getElementById('repTable').innerHTML = visReps.filter(function(r){ return r.name.toLowerCase().indexOf(qr)!==-1; }).map(function(r){
+    var rSales = db.invs.filter(function(i){ return i.repId === r.id; }).reduce(function(s,i){ return s+i.net; }, 0);
+    var rDef = db.defs.filter(function(d){ return d.repId === r.id; }).reduce(function(s,d){ return s+d.amount; }, 0);
+    return '<tr><td>'+r.name+'</td><td class="en-num">'+r.user+'/'+r.pass+'</td><td class="en-num">'+r.target+'</td><td class="en-num">'+rSales+'</td><td style="color:var(--green)" class="en-num">'+(r.target>0?(rSales/r.target*100).toFixed(1):0)+'%</td><td style="color:var(--red);font-weight:bold;" class="en-num">'+rDef+' ج</td><td><button class="btn-red" onclick="delItem(\'reps\','+r.id+')">X</button></td></tr>';
+  }).join('');
+
+  document.getElementById('defTable').innerHTML = db.defs.map(function(d){ return '<tr><td class="en-num">'+d.date+'</td><td>'+getName(db.reps, d.repId)+'</td><td style="color:var(--yellow)">'+d.type+'</td><td>'+(d.prodName!=='-'?d.prodName+' ('+d.qty+')':'-')+'</td><td style="color:var(--red);font-weight:bold;" class="en-num">'+d.amount+' ج</td><td>'+d.note+'</td><td><button class="btn-green" onclick="delItem(\'defs\','+d.id+')">تسوية ✓</button></td></tr>'; }).join('');
+
+  var ql = (document.getElementById('qLoans').value||'').toLowerCase().trim();
+  document.getElementById('loanTable').innerHTML = db.loans.filter(function(l){ return l.emp.toLowerCase().indexOf(ql)!==-1; }).map(function(l){
+    var rem = l.total - l.paid, m = l.monthly || l.total;
+    var remMonths = (rem > 0 && m > 0) ? Math.ceil(rem / m) : 0;
+    return '<tr><td class="en-num">'+l.date+'</td><td><strong>'+l.emp+'</strong></td><td class="en-num">'+l.total+'</td><td style="color:var(--primary)" class="en-num">'+m+' ج</td><td class="en-num">'+remMonths+' قسط</td><td style="color:var(--green)" class="en-num">'+l.paid+'</td><td style="color:var(--yellow);font-weight:bold;" class="en-num">'+rem+' ج</td><td>'+l.note+'</td><td>'+(rem>0?'<button class="btn-green" onclick="payLoanInstallment('+l.id+')">خصم قسط</button> ':'')+'<button class="btn-red" onclick="delItem(\'loans\','+l.id+')">X</button></td></tr>';
+  }).join('');
+
+  var qc = (document.getElementById('qCusts').value||'').toLowerCase().trim();
+  document.getElementById('custTable').innerHTML = visCusts.filter(function(c){ return (c.name+' '+(c.branch||'')+' '+c.area).toLowerCase().indexOf(qc)!==-1; }).map(function(c){ return '<tr><td><strong>'+c.name+'</strong></td><td>'+(c.branch||'الرئيسي')+'</td><td>'+c.area+'</td><td class="en-num">'+(c.phone||'-')+'</td><td>'+getName(db.reps, c.repId)+'</td><td style="color:var(--yellow);font-weight:bold;" class="en-num">'+c.balance+' ج</td><td><button class="btn-red" onclick="delItem(\'custs\','+c.id+')">X</button></td></tr>'; }).join('');
+
+  var qcl = (document.getElementById('qCols').value||'').toLowerCase().trim();
+  document.getElementById('colTable').innerHTML = db.cols.filter(function(cl){ return (curUser.role === 'ADMIN' || cl.repId === curUser.repId) && (cl.custName+' '+(cl.branch||cl.area)+' '+cl.collector).toLowerCase().indexOf(qcl)!==-1; }).map(function(cl){ return '<tr><td class="en-num">'+cl.date+'</td><td>'+cl.custName+'</td><td>'+(cl.branch||cl.area)+'</td><td>'+cl.collector+'</td><td>'+(cl.method||'كاش')+'</td><td style="color:var(--green)" class="en-num">+'+cl.amount+'</td><td style="color:var(--yellow)" class="en-num">'+cl.remaining+'</td><td>'+(cl.receiptImg?'<button onclick="viewColImg('+cl.id+')">📸</button>':'-')+'</td><td><button class="btn-red" onclick="delItem(\'cols\','+cl.id+')">X</button></td></tr>'; }).join('');
+
+  var qi = (document.getElementById('qInvs').value||'').toLowerCase().trim();
+  document.getElementById('invHist').innerHTML = db.invs.filter(function(i){ return (curUser.role === 'ADMIN' || i.repId === curUser.repId) && (i.date+' '+getName(db.reps,i.repId)+' '+getName(db.custs,i.custId)+' '+(i.branch||'')).toLowerCase().indexOf(qi)!==-1; }).map(function(i){ return '<tr><td class="en-num">#'+String(i.id).slice(-4)+'</td><td class="en-num">'+i.date+'</td><td><strong>'+getName(db.custs, i.custId)+'</strong></td><td>'+(i.branch||'الرئيسي')+'</td><td>'+getName(db.reps, i.repId)+'</td><td><strong class="en-num">'+i.net+'</strong></td><td style="color:var(--green)" class="en-num">'+i.paid+'</td><td>'+(i.method||'كاش')+'</td><td style="color:var(--yellow)" class="en-num">'+i.credit+'</td><td><button class="btn-yellow" onclick="viewReceipt('+i.id+')">🧾 عرض</button></td><td><button class="btn-red" onclick="delItem(\'invs\','+i.id+')">X</button></td></tr>'; }).join('');
+}
+
+checkSavedSession();
+</script>
+</body>
+</html>
